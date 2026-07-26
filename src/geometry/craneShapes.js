@@ -2,149 +2,119 @@
  * PLACEHOLDER CRANE FOLD SHAPES
  * ─────────────────────────────
  * We do NOT have scanned morph-target data from a real folded crane mesh.
- * These 6 states are procedurally generated from a subdivided square sheet
- * using axis-angle vertex transforms. They suggest the *sequence* of a crane
- * (flat → diagonals → kite → bird base → wings → stylized crane) but are
- * NOT anatomically accurate origami geometry.
+ * These 6 states are procedurally generated for a 5×5 (25-vertex) grid that
+ * shares ONE fixed triangle topology across every step (see PAPER_INDICES in
+ * paperMesh.js). They suggest the *sequence* of a crane (flat → diagonals →
+ * kite → bird base → wings → stylized crane) but are NOT anatomically
+ * accurate origami geometry.
  *
- * Every function returns a Float32Array of length VERTEX_COUNT * 3 with the
- * SAME vertex ordering as createBasePlaneGeometry() in paperMesh.js.
+ * BUGFIX (see debug session): earlier versions of this file reshaped vertices
+ * using hard *absolute-position* thresholds (`if (z > 0.5) ...`). Because the
+ * mesh topology connects each grid cell to its immediate row/col neighbors,
+ * a threshold that caught one vertex but not its next-door neighbor produced
+ * a long thin triangle stretched between two very different final positions
+ * — visible as sharp spikes/blades jutting out of the finished shape.
+ *
+ * This version generates every step from ONE continuous function of the
+ * vertex's fixed (row, col) grid address, blended by a single progress value
+ * `t` (0 = flat sheet, 1 = finished crane). Because every parameter (spine
+ * height, half-width, wing lift, wing sweep) varies smoothly across
+ * neighboring rows/cols, adjacent-index vertices can never diverge sharply —
+ * there is no coordinate threshold left to accidentally split a triangle's
+ * corners apart.
+ *
+ * Column (0..4) walks the tail → body → neck → head axis (asymmetric).
+ * Row (0..4) walks the left-wingtip → spine → right-wingtip axis (symmetric).
  */
 
-import {
-  getFlatPositions,
-  foldAlongDiagonal,
-  foldAlongVerticalCenter,
-  foldAlongHorizontalCenter,
-} from './paperMesh.js';
+import { SEGMENTS } from './paperMesh.js';
+
+const GRID_SIZE = SEGMENTS + 1; // 5
+
+/** Per-column control values at t=0 (flat square sheet). */
+const FLAT = {
+  z: [-1, -0.5, 0, 0.5, 1],
+  baseY: [0, 0, 0, 0, 0],
+  halfWidth: [1, 1, 1, 1, 1],
+  wingLift: [0, 0, 0, 0, 0],
+  wingSweep: [0, 0, 0, 0, 0],
+};
+
+/** Per-column control values at t=1 (finished crane silhouette). */
+const FINISHED = {
+  z: [-1.3, -0.5, 0.0, 0.55, 0.85], // tail -> rear body -> wing root -> neck -> head
+  baseY: [0.05, 0.1, 0.15, 0.35, 0.55], // rises from tail to head
+  halfWidth: [0.05, 0.55, 0.75, 0.15, 0.04], // narrow tail, wide wing root, narrow neck/head
+  wingLift: [0.0, 0.5, 0.65, 0.1, 0.0], // wings swept upward at the wing root columns
+  wingSweep: [0.0, 0.25, 0.35, 0.05, 0.0], // wings swept backward (toward tail) as they spread
+};
+
+const lerp = (a, b, t) => a + (b - a) * t;
+
+/**
+ * Builds the 25-vertex position buffer for a given fold progress `t` (0..1).
+ * Smooth by construction: every value below is a continuous function of
+ * (row, col), so no two mesh-adjacent vertices can be pulled apart sharply.
+ */
+function buildShape(t) {
+  const positions = new Float32Array(GRID_SIZE * GRID_SIZE * 3);
+
+  const colZ = FLAT.z.map((v, i) => lerp(v, FINISHED.z[i], t));
+  const colBaseY = FLAT.baseY.map((v, i) => lerp(v, FINISHED.baseY[i], t));
+  const colHalfWidth = FLAT.halfWidth.map((v, i) => lerp(v, FINISHED.halfWidth[i], t));
+  const colWingLift = FLAT.wingLift.map((v, i) => lerp(v, FINISHED.wingLift[i], t));
+  const colWingSweep = FLAT.wingSweep.map((v, i) => lerp(v, FINISHED.wingSweep[i], t));
+
+  for (let row = 0; row < GRID_SIZE; row++) {
+    const rowOffset = (row - 2) / 2; // -1, -0.5, 0, 0.5, 1 (left -> right)
+    const absOffset = Math.abs(rowOffset);
+
+    for (let col = 0; col < GRID_SIZE; col++) {
+      const idx = row * GRID_SIZE + col;
+      const x = rowOffset * colHalfWidth[col];
+      const y = colBaseY[col] + absOffset * colWingLift[col];
+      const z = colZ[col] - absOffset * colWingSweep[col];
+
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = y;
+      positions[idx * 3 + 2] = z;
+    }
+  }
+
+  return positions;
+}
+
+/** Fold progress for each of the 6 tutorial steps (eased toward the end). */
+const STEP_PROGRESS = [0, 0.12, 0.32, 0.58, 0.8, 1.0];
 
 /** Step 0 — Square sheet, flat on the table. */
 export function shapeFlatSheet() {
-  return getFlatPositions();
+  return buildShape(STEP_PROGRESS[0]);
 }
 
-/**
- * Step 1 — Single diagonal valley fold (corner to corner).
- * One half lifts to ~90° so the fold is visible in 3D (not coplanar).
- * Real origami often creases-and-unfolds here; we keep a raised flap for clarity.
- */
+/** Step 1 — Early fold: gentle lift as the first creases go in. */
 export function shapeDiagonalFold() {
-  const positions = getFlatPositions();
-  foldAlongDiagonal(positions, Math.PI / 2, false);
-  return positions;
+  return buildShape(STEP_PROGRESS[1]);
 }
 
-/**
- * Step 2 — Both diagonals folded; square collapsed to a flat triangle/diamond.
- * Simulates the classic "fold both diagonals" prep step as a flattened kite.
- */
+/** Step 2 — Both diagonals folded; square collapsed toward a diamond. */
 export function shapeDoubleDiagonal() {
-  const positions = getFlatPositions();
-  foldAlongDiagonal(positions, Math.PI, false);
-  // Second diagonal fold on the remaining visible layer
-  foldAlongDiagonal(positions, Math.PI, true);
-  // Slight squash toward center to read as a layered diamond.
-  // BUGFIX: a full Math.PI fold lays every vertex flat back onto y = 0, so
-  // `Math.abs(y) * 0.3` was always `0` here — the "layered diamond" rendered
-  // as a perfectly flat pancake with no visible thickness. Give it a small,
-  // deterministic dome (tallest at the center crease, tapering to 0 at the
-  // outer points) so the layered paper is actually visible from any angle.
-  for (let i = 0; i < positions.length; i += 3) {
-    const x = positions[i] * 0.85;
-    const z = positions[i + 2] * 0.85;
-    positions[i] = x;
-    positions[i + 2] = z;
-    const distFromCenter = Math.sqrt(x * x + z * z);
-    positions[i + 1] = Math.max(0, 0.06 * (1 - distFromCenter / 0.85));
-  }
-  return positions;
+  return buildShape(STEP_PROGRESS[2]);
 }
 
-/**
- * Step 3 — Kite / preliminary base silhouette.
- * Vertical center fold narrows the body; top corner pulled up as future head.
- */
+/** Step 3 — Kite / preliminary base silhouette narrows and lifts. */
 export function shapeKiteBase() {
-  const positions = shapeDoubleDiagonal();
-  // BUGFIX: only the x<0 side was ever folded here, leaving the other side
-  // of the kite at full width — the model was never symmetric left-to-right.
-  // Fold both sides in, same as shapeWingFold does one step later.
-  foldAlongVerticalCenter(positions, Math.PI * 0.55, true);
-  foldAlongVerticalCenter(positions, Math.PI * 0.55, false);
-
-  for (let i = 0; i < positions.length; i += 3) {
-    const x = positions[i];
-    const y = positions[i + 1];
-    const z = positions[i + 2];
-
-    // Pull top vertices upward to hint at head/neck region (positive Z = "north")
-    if (z > 0.3) {
-      positions[i + 1] = y + (z - 0.3) * 0.6;
-    }
-    // Narrow the tail end
-    if (z < -0.2) {
-      positions[i] = x * 0.6;
-      positions[i + 2] = z * 0.8;
-    }
-  }
-  return positions;
+  return buildShape(STEP_PROGRESS[3]);
 }
 
-/**
- * Step 4 — Wing fold: lower flaps rotated outward to suggest spread wings.
- * Horizontal center fold opens wing flaps on left/right.
- */
+/** Step 4 — Wings spread and sweep back, neck/head starting to rise. */
 export function shapeWingFold() {
-  const positions = shapeKiteBase();
-  foldAlongHorizontalCenter(positions, Math.PI * 0.45, true);
-  foldAlongHorizontalCenter(positions, Math.PI * 0.45, false);
-
-  for (let i = 0; i < positions.length; i += 3) {
-    const x = positions[i];
-    const y = positions[i + 1];
-    const z = positions[i + 2];
-
-    // Extend wing tips outward
-    if (Math.abs(x) > 0.4 && z < 0.2) {
-      positions[i] = x * 1.4;
-      positions[i + 1] = Math.max(y, 0.15);
-    }
-  }
-  return positions;
+  return buildShape(STEP_PROGRESS[4]);
 }
 
-/**
- * Step 5 — Stylized finished crane (prototype placeholder).
- * Head bump, tail taper, wings held outward — recognizable silhouette only.
- */
+/** Step 5 — Finished crane: full spine curve, swept wings, raised head. */
 export function shapeFinishedCrane() {
-  const positions = shapeWingFold();
-
-  for (let i = 0; i < positions.length; i += 3) {
-    const x = positions[i];
-    let y = positions[i + 1];
-    const z = positions[i + 2];
-
-    // Head: highest positive-Z vertex cluster
-    if (z > 0.5 && Math.abs(x) < 0.25) {
-      positions[i + 1] = y + 0.35;
-      positions[i] = x * 0.5;
-      positions[i + 2] = z + 0.15;
-    }
-
-    // Tail taper
-    if (z < -0.4) {
-      positions[i] = x * 0.3;
-      positions[i + 2] = z * 1.1;
-      positions[i + 1] = Math.max(y, 0.05);
-    }
-
-    // Wing tips slightly drooped for resting pose
-    if (Math.abs(x) > 0.55) {
-      positions[i + 1] = Math.max(y - 0.1, 0.05);
-    }
-  }
-  return positions;
+  return buildShape(STEP_PROGRESS[5]);
 }
 
 /** All shape generators in fold order — used by craneModel.js */
@@ -159,6 +129,6 @@ export const CRANE_SHAPE_GENERATORS = [
 
 /**
  * Precomputed position buffers for all steps (avoids recomputing on every frame).
- * Each entry is a independent Float32Array snapshot.
+ * Each entry is an independent Float32Array snapshot.
  */
 export const CRANE_POSITIONS = CRANE_SHAPE_GENERATORS.map((fn) => fn());
