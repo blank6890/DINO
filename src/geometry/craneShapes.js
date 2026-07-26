@@ -2,82 +2,104 @@
  * PLACEHOLDER CRANE FOLD SHAPES
  * ─────────────────────────────
  * We do NOT have scanned morph-target data from a real folded crane mesh.
- * These 6 states are procedurally generated for a 5×5 (25-vertex) grid that
- * shares ONE fixed triangle topology across every step (see PAPER_INDICES in
- * paperMesh.js). They suggest the *sequence* of a crane (flat → diagonals →
- * kite → bird base → wings → stylized crane) but are NOT anatomically
- * accurate origami geometry.
+ * These 6 states are procedurally generated for an (SEGMENTS+1)^2-vertex grid
+ * that shares ONE fixed triangle topology across every step (see
+ * PAPER_INDICES in paperMesh.js). They suggest the *sequence* of a crane
+ * (flat → diagonals → kite → bird base → wings → stylized crane) but are
+ * NOT anatomically accurate origami geometry.
  *
- * BUGFIX (see debug session): earlier versions of this file reshaped vertices
- * using hard *absolute-position* thresholds (`if (z > 0.5) ...`). Because the
- * mesh topology connects each grid cell to its immediate row/col neighbors,
- * a threshold that caught one vertex but not its next-door neighbor produced
- * a long thin triangle stretched between two very different final positions
- * — visible as sharp spikes/blades jutting out of the finished shape.
+ * BUGFIX HISTORY (see debug session):
+ * 1. Earlier versions reshaped vertices using hard *absolute-position*
+ *    thresholds (`if (z > 0.5) ...`). Because mesh topology connects each
+ *    grid cell to its immediate row/col neighbors, a threshold catching one
+ *    vertex but not its next-door neighbor stretched a triangle across two
+ *    very different final positions — visible as sharp spikes/blades.
+ * 2. The first fix (index-based, continuous blend over only 5 columns) killed
+ *    the spikes but over-smoothed the shape into a single wedge/sail — 5
+ *    control points isn't enough resolution to carve a distinct tail, wing
+ *    crease, neck, and head out of one continuous surface.
  *
- * This version generates every step from ONE continuous function of the
- * vertex's fixed (row, col) grid address, blended by a single progress value
- * `t` (0 = flat sheet, 1 = finished crane). Because every parameter (spine
- * height, half-width, wing lift, wing sweep) varies smoothly across
- * neighboring rows/cols, adjacent-index vertices can never diverge sharply —
- * there is no coordinate threshold left to accidentally split a triangle's
- * corners apart.
- *
- * Column (0..4) walks the tail → body → neck → head axis (asymmetric).
- * Row (0..4) walks the left-wingtip → spine → right-wingtip axis (symmetric).
+ * This version keeps the index-based approach (still spike-free, still
+ * mirror-symmetric by construction) but (a) raises mesh resolution via
+ * SEGMENTS in paperMesh.js, and (b) drives the shape from continuous profile
+ * *functions* of a normalized column position `u` (0 = tail, 1 = head)
+ * instead of a handful of flat control points, so there's room for a real
+ * tail taper, a wing crease, a narrowed neck, and a distinct head.
  */
 
 import { SEGMENTS } from './paperMesh.js';
 
-const GRID_SIZE = SEGMENTS + 1; // 5
+const GRID_SIZE = SEGMENTS + 1;
 
-/** Per-column control values at t=0 (flat square sheet). */
-const FLAT = {
-  z: [-1, -0.5, 0, 0.5, 1],
-  baseY: [0, 0, 0, 0, 0],
-  halfWidth: [1, 1, 1, 1, 1],
-  wingLift: [0, 0, 0, 0, 0],
-  wingSweep: [0, 0, 0, 0, 0],
-};
-
-/** Per-column control values at t=1 (finished crane silhouette). */
-const FINISHED = {
-  z: [-1.3, -0.5, 0.0, 0.55, 0.85], // tail -> rear body -> wing root -> neck -> head
-  baseY: [0.05, 0.1, 0.15, 0.35, 0.55], // rises from tail to head
-  halfWidth: [0.05, 0.55, 0.75, 0.15, 0.04], // narrow tail, wide wing root, narrow neck/head
-  wingLift: [0.0, 0.5, 0.65, 0.1, 0.0], // wings swept upward at the wing root columns
-  wingSweep: [0.0, 0.25, 0.35, 0.05, 0.0], // wings swept backward (toward tail) as they spread
-};
-
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
+/** Gaussian bump centered at `center` with the given `width`. */
+function bump(u, center, width) {
+  const d = (u - center) / width;
+  return Math.exp(-d * d);
+}
+
 /**
- * Builds the 25-vertex position buffer for a given fold progress `t` (0..1).
- * Smooth by construction: every value below is a continuous function of
- * (row, col), so no two mesh-adjacent vertices can be pulled apart sharply.
+ * Continuous profile functions along the tail(u=0) -> head(u=1) spine,
+ * evaluated at fold progress `t` (0 = flat sheet, 1 = finished crane).
+ */
+function profileAt(u, t) {
+  // Spine height: low at the tail, rises through the body, peaks at the head.
+  const finishedHeight =
+    0.06 +
+    0.18 * bump(u, 0.28, 0.22) + // gentle body rise
+    0.55 * bump(u, 0.92, 0.1); // head lift
+  const baseY = lerp(0, finishedHeight, t);
+
+  // Spine depth (z): tail stretches back, head stretches forward, with a
+  // slight forward dip right at the tip to suggest a bent head/beak.
+  const finishedZ =
+    lerp(-1.3, 0.95, u) - 0.12 * bump(u, 0.97, 0.05);
+  const z = lerp(lerp(-1, 1, u), finishedZ, t);
+
+  // Half-width: narrow tail, wide wing root/body, narrow neck, tiny head.
+  const finishedHalfWidth =
+    0.04 +
+    0.9 * bump(u, 0.32, 0.16) +
+    0.05 * bump(u, 0.92, 0.08);
+  const halfWidth = lerp(1, finishedHalfWidth, t);
+
+  // Wing lift: how much the outer edge rises above the spine at this column
+  // (0 away from the wing root — tail, neck, and head stay flat/thin).
+  const finishedWingLift = 0.65 * bump(u, 0.3, 0.14);
+  const wingLift = lerp(0, finishedWingLift, t);
+
+  // Wing sweep: how much the outer edge pulls backward (toward the tail) as
+  // it spreads — same falloff region as the wing lift.
+  const finishedWingSweep = 0.4 * bump(u, 0.3, 0.16);
+  const wingSweep = lerp(0, finishedWingSweep, t);
+
+  return { baseY, z, halfWidth, wingLift, wingSweep };
+}
+
+/**
+ * Builds the position buffer for a given fold progress `t` (0..1).
+ * Smooth by construction along both row and col, so no two mesh-adjacent
+ * vertices can be pulled sharply apart (no spikes) — while still having
+ * enough resolution (see SEGMENTS) to read as a tail/body/wing/neck/head
+ * silhouette rather than a single wedge.
  */
 function buildShape(t) {
   const positions = new Float32Array(GRID_SIZE * GRID_SIZE * 3);
 
-  const colZ = FLAT.z.map((v, i) => lerp(v, FINISHED.z[i], t));
-  const colBaseY = FLAT.baseY.map((v, i) => lerp(v, FINISHED.baseY[i], t));
-  const colHalfWidth = FLAT.halfWidth.map((v, i) => lerp(v, FINISHED.halfWidth[i], t));
-  const colWingLift = FLAT.wingLift.map((v, i) => lerp(v, FINISHED.wingLift[i], t));
-  const colWingSweep = FLAT.wingSweep.map((v, i) => lerp(v, FINISHED.wingSweep[i], t));
-
   for (let row = 0; row < GRID_SIZE; row++) {
-    const rowOffset = (row - 2) / 2; // -1, -0.5, 0, 0.5, 1 (left -> right)
+    const rowOffset = (row / (GRID_SIZE - 1)) * 2 - 1; // -1 (left) .. 1 (right)
     const absOffset = Math.abs(rowOffset);
 
     for (let col = 0; col < GRID_SIZE; col++) {
-      const idx = row * GRID_SIZE + col;
-      const x = rowOffset * colHalfWidth[col];
-      const y = colBaseY[col] + absOffset * colWingLift[col];
-      const z = colZ[col] - absOffset * colWingSweep[col];
+      const u = col / (GRID_SIZE - 1); // 0 (tail) .. 1 (head)
+      const { baseY, z, halfWidth, wingLift, wingSweep } = profileAt(u, t);
 
-      positions[idx * 3] = x;
-      positions[idx * 3 + 1] = y;
-      positions[idx * 3 + 2] = z;
+      const idx = row * GRID_SIZE + col;
+      positions[idx * 3] = rowOffset * halfWidth;
+      positions[idx * 3 + 1] = baseY + absOffset * wingLift;
+      positions[idx * 3 + 2] = z - absOffset * wingSweep;
     }
   }
 
@@ -112,7 +134,7 @@ export function shapeWingFold() {
   return buildShape(STEP_PROGRESS[4]);
 }
 
-/** Step 5 — Finished crane: full spine curve, swept wings, raised head. */
+/** Step 5 — Finished crane: tail taper, swept wing crease, raised head. */
 export function shapeFinishedCrane() {
   return buildShape(STEP_PROGRESS[5]);
 }
