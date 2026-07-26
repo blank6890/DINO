@@ -6,9 +6,9 @@ export default {
       colors: {
         primary: '#171717',
         secondary: '#404040',
-        accent: '#D4AF37',
-        surface: '#FFFFFF',
-        muted: '#475569',
+        accent: '#BE4A34',
+        surface: '#FBF8F2',
+        muted: '#6B6558',
       },
       fontFamily: {
         display: ['"Baloo 2"', 'cursive'],

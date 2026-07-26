@@ -39,7 +39,7 @@ export function GhostMesh() {
       <meshStandardMaterial
         color="#D4AF37"
         transparent
-        opacity={0.25}
+        opacity={0.35}
         side={DoubleSide}
         depthWrite={false}
       />

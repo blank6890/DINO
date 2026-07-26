@@ -15,7 +15,7 @@ export function PaperMesh() {
   return (
     <mesh ref={meshRef} geometry={geometry} castShadow receiveShadow>
       <meshStandardMaterial
-        color="#f5f0e6"
+        color="#F7EFDC"
         side={DoubleSide}
         roughness={0.85}
         metalness={0.05}

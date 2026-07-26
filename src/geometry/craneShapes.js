@@ -43,11 +43,19 @@ export function shapeDoubleDiagonal() {
   foldAlongDiagonal(positions, Math.PI, false);
   // Second diagonal fold on the remaining visible layer
   foldAlongDiagonal(positions, Math.PI, true);
-  // Slight squash toward center to read as a layered diamond
+  // Slight squash toward center to read as a layered diamond.
+  // BUGFIX: a full Math.PI fold lays every vertex flat back onto y = 0, so
+  // `Math.abs(y) * 0.3` was always `0` here — the "layered diamond" rendered
+  // as a perfectly flat pancake with no visible thickness. Give it a small,
+  // deterministic dome (tallest at the center crease, tapering to 0 at the
+  // outer points) so the layered paper is actually visible from any angle.
   for (let i = 0; i < positions.length; i += 3) {
-    positions[i] *= 0.85;
-    positions[i + 2] *= 0.85;
-    positions[i + 1] = Math.abs(positions[i + 1]) * 0.3;
+    const x = positions[i] * 0.85;
+    const z = positions[i + 2] * 0.85;
+    positions[i] = x;
+    positions[i + 2] = z;
+    const distFromCenter = Math.sqrt(x * x + z * z);
+    positions[i + 1] = Math.max(0, 0.06 * (1 - distFromCenter / 0.85));
   }
   return positions;
 }
@@ -58,6 +66,10 @@ export function shapeDoubleDiagonal() {
  */
 export function shapeKiteBase() {
   const positions = shapeDoubleDiagonal();
+  // BUGFIX: only the x<0 side was ever folded here, leaving the other side
+  // of the kite at full width — the model was never symmetric left-to-right.
+  // Fold both sides in, same as shapeWingFold does one step later.
+  foldAlongVerticalCenter(positions, Math.PI * 0.55, true);
   foldAlongVerticalCenter(positions, Math.PI * 0.55, false);
 
   for (let i = 0; i < positions.length; i += 3) {

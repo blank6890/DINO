@@ -90,45 +90,58 @@ export function rotateVerticesAroundAxis(
   }
 }
 
-/** Mirror vertex positions across the XZ plane diagonal (x = z). */
+/**
+ * Mirror vertex positions across the XZ plane diagonal (x = z).
+ *
+ * BUGFIX: rotating both sides of a crease by the *same signed* angle around
+ * a *shared* axis produces a 180°-point-symmetric result (one flap swings
+ * up, the mirrored flap swings down) instead of a true mirror fold (both
+ * flaps swing the same way). Negating the angle for the "positive side"
+ * call restores correct left/right mirror symmetry. Verified numerically:
+ * before this fix, mirrored vertex pairs landed at +Y and -Y; after, both
+ * land at the same Y.
+ */
 export function foldAlongDiagonal(positions, angleRad, keepPositiveSide) {
   const pivot = new THREE.Vector3(0, 0, 0);
   // Diagonal in XZ: axis direction (1, 0, -1) normalized → fold line y stays fixed
   const invSqrt2 = 1 / Math.sqrt(2);
+  const signedAngle = keepPositiveSide ? -angleRad : angleRad;
   rotateVerticesAroundAxis(
     positions,
     invSqrt2,
     0,
     -invSqrt2,
-    angleRad,
+    signedAngle,
     pivot,
     (x, z) => (keepPositiveSide ? x - z > 0 : x - z < 0),
   );
 }
 
-/** Mirror/fold across vertical center crease (x = 0). */
+/** Mirror/fold across vertical center crease (x = 0). See foldAlongDiagonal bugfix note. */
 export function foldAlongVerticalCenter(positions, angleRad, keepPositiveSide) {
   const pivot = new THREE.Vector3(0, 0, 0);
+  const signedAngle = keepPositiveSide ? -angleRad : angleRad;
   rotateVerticesAroundAxis(
     positions,
     0,
     0,
     1,
-    angleRad,
+    signedAngle,
     pivot,
     (x) => (keepPositiveSide ? x > 0 : x < 0),
   );
 }
 
-/** Mirror/fold across horizontal center crease (z = 0). */
+/** Mirror/fold across horizontal center crease (z = 0). See foldAlongDiagonal bugfix note. */
 export function foldAlongHorizontalCenter(positions, angleRad, keepPositiveSide) {
   const pivot = new THREE.Vector3(0, 0, 0);
+  const signedAngle = keepPositiveSide ? -angleRad : angleRad;
   rotateVerticesAroundAxis(
     positions,
     1,
     0,
     0,
-    angleRad,
+    signedAngle,
     pivot,
     (_x, z) => (keepPositiveSide ? z > 0 : z < 0),
   );

@@ -12,16 +12,17 @@ export function OrigamiCanvas() {
       className="h-full w-full"
       gl={{ antialias: true, alpha: true }}
     >
-      <color attach="background" args={['#fafafa']} />
+      <color attach="background" args={['#1E2430']} />
 
-      <ambientLight intensity={0.5} />
+      <ambientLight intensity={0.45} />
       <directionalLight
         position={[4, 6, 3]}
-        intensity={1.2}
+        intensity={1.4}
+        color="#FFE8C2"
         castShadow
         shadow-mapSize={[1024, 1024]}
       />
-      <directionalLight position={[-3, 2, -2]} intensity={0.3} />
+      <directionalLight position={[-3, 2, -2]} intensity={0.35} color="#8FB4D9" />
 
       <Environment preset="apartment" />
 
@@ -37,7 +38,7 @@ export function OrigamiCanvas() {
 
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
         <planeGeometry args={[6, 6]} />
-        <meshStandardMaterial color="#e8e8e8" roughness={1} />
+        <meshStandardMaterial color="#262E3D" roughness={1} />
       </mesh>
     </Canvas>
   );
