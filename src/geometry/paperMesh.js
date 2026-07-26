@@ -5,9 +5,10 @@ export const PAPER_SIZE = 2;
 
 /**
  * Grid subdivisions along each edge. More segments = smoother folds but
- * heavier morph interpolation. 4×4 quads (25 verts) is enough for a prototype.
+ * heavier morph interpolation. 10×10 quads (121 verts) provides enough
+ * resolution for distinct tail/body/wing/neck/head geometry.
  */
-export const SEGMENTS = 4;
+export const SEGMENTS = 10;
 
 /** Shared triangle index buffer — identical for every fold state. */
 export const PAPER_INDICES = (() => {
